@@ -97,7 +97,7 @@ else
 fi
 
 # 3. Переменные окружения
-export PERL=../../../../usr/bin/perl
+export PERL=/usr/bin/perl
 export LUAJIT_LIB=../luajit2/objs
 export LUAJIT_INC=../luajit2/objs
 export LIBS=../zlib-ng/libz.a
@@ -138,7 +138,7 @@ echo "--- Starting configure ---"
     --http-scgi-temp-path=temp/scgi_temp \
     --with-cc-opt="-march=native -O3 -flto=$(nproc) -fstack-protector-strong \
     -D_WIN32_WINNT=0x0A00 -DLIBXML_STATIC -DLIBXSLT_STATIC -DLIBEXSLT_STATIC \
-    -DNONDLL -DBGD_WIN32 -DBGDWIN32 -DGD_STATIC -I$LUAJIT_INC -I../zlib-ng -I/mingw64/include \
+    -DNONDLL -DBGD_WIN32 -DBGDWIN32 -DGD_STATIC -DFD_SETSIZE=4096 -I$LUAJIT_INC -I../zlib-ng -I/mingw64/include \
     -I/mingw64/include/libxml2" \
     --with-ld-opt="-static -flto=$(nproc) -L$LUAJIT_LIB \
     ../nginx_upstream_module/third_party/yajl/libyajl.a \
