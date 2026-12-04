@@ -3065,6 +3065,44 @@ ngx_ssl_send_chain(ngx_connection_t *c, ngx_chain_t *in, off_t limit)
                 continue;
             }
 
+            if (!ngx_buf_in_memory(in->buf)) {
+                ngx_log_error(NGX_LOG_ALERT, c->log, 0,
+                              "bad buf in SSL output chain "
+                              "t:%d r:%d f:%d %p %p-%p %p %O-%O",
+                              in->buf->temporary,
+                              in->buf->recycled,
+                              in->buf->in_file,
+                              in->buf->start,
+                              in->buf->pos,
+                              in->buf->last,
+                              in->buf->file,
+                              in->buf->file_pos,
+                              in->buf->file_last);
+
+                ngx_debug_point();
+
+                return NGX_CHAIN_ERROR;
+            }
+
+            if (in->buf->last < in->buf->pos) {
+                ngx_log_error(NGX_LOG_ALERT, c->log, 0,
+                              "negative size buf in SSL output chain "
+                              "t:%d r:%d f:%d %p %p-%p %p %O-%O",
+                              in->buf->temporary,
+                              in->buf->recycled,
+                              in->buf->in_file,
+                              in->buf->start,
+                              in->buf->pos,
+                              in->buf->last,
+                              in->buf->file,
+                              in->buf->file_pos,
+                              in->buf->file_last);
+
+                ngx_debug_point();
+
+                return NGX_CHAIN_ERROR;
+            }
+
             n = ngx_ssl_write(c, in->buf->pos, in->buf->last - in->buf->pos);
 
             if (n == NGX_ERROR) {
@@ -3132,6 +3170,44 @@ ngx_ssl_send_chain(ngx_connection_t *c, ngx_chain_t *in, off_t limit)
             if (in->buf->in_file && c->ssl->sendfile) {
                 flush = 1;
                 break;
+            }
+
+            if (!ngx_buf_in_memory(in->buf)) {
+                ngx_log_error(NGX_LOG_ALERT, c->log, 0,
+                              "bad buf in SSL output chain "
+                              "t:%d r:%d f:%d %p %p-%p %p %O-%O",
+                              in->buf->temporary,
+                              in->buf->recycled,
+                              in->buf->in_file,
+                              in->buf->start,
+                              in->buf->pos,
+                              in->buf->last,
+                              in->buf->file,
+                              in->buf->file_pos,
+                              in->buf->file_last);
+
+                ngx_debug_point();
+
+                return NGX_CHAIN_ERROR;
+            }
+
+            if (in->buf->last < in->buf->pos) {
+                ngx_log_error(NGX_LOG_ALERT, c->log, 0,
+                              "negative size buf in SSL output chain "
+                              "t:%d r:%d f:%d %p %p-%p %p %O-%O",
+                              in->buf->temporary,
+                              in->buf->recycled,
+                              in->buf->in_file,
+                              in->buf->start,
+                              in->buf->pos,
+                              in->buf->last,
+                              in->buf->file,
+                              in->buf->file_pos,
+                              in->buf->file_last);
+
+                ngx_debug_point();
+
+                return NGX_CHAIN_ERROR;
             }
 
             size = in->buf->last - in->buf->pos;
@@ -3811,6 +3887,19 @@ failed:
 
 done:
 
+#if (defined BIO_get_ktls_recv && NGX_LINUX)
+
+    /*
+     * with kernel TLS, recv() fails with EIO on a record
+     * other than application data, such as "close notify"
+     */
+
+    if (BIO_get_ktls_recv(SSL_get_rbio(c->ssl->connection)) == 1) {
+        c->ktls_recv = 1;
+    }
+
+#endif
+
     if (c->ssl->shutdown_without_free) {
         c->ssl->shutdown_without_free = 0;
         c->recv = ngx_recv;
@@ -4445,17 +4534,6 @@ ngx_ssl_new_session(ngx_ssl_conn_t *ssl_conn, ngx_ssl_session_t *sess)
 
 #endif
 
-    len = i2d_SSL_SESSION(sess, NULL);
-
-    /* do not cache too big session */
-
-    if (len > NGX_SSL_MAX_SESSION_SIZE) {
-        return 0;
-    }
-
-    p = ngx_ssl_session_buffer;
-    i2d_SSL_SESSION(sess, &p);
-
     session_id = (u_char *) SSL_SESSION_get_id(sess, &session_id_length);
 
     /* do not cache sessions with too long session id */
@@ -4463,6 +4541,17 @@ ngx_ssl_new_session(ngx_ssl_conn_t *ssl_conn, ngx_ssl_session_t *sess)
     if (session_id_length > 32) {
         return 0;
     }
+
+    len = i2d_SSL_SESSION(sess, NULL);
+
+    /* do not cache too big session */
+
+    if (len <= 0 || len > NGX_SSL_MAX_SESSION_SIZE) {
+        return 0;
+    }
+
+    p = ngx_ssl_session_buffer;
+    i2d_SSL_SESSION(sess, &p);
 
     c = ngx_ssl_get_connection(ssl_conn);
 
@@ -4538,6 +4627,8 @@ ngx_ssl_new_session(ngx_ssl_conn_t *ssl_conn, ngx_ssl_session_t *sess)
 
     ngx_shmtx_unlock(&shpool->mutex);
 
+    ngx_explicit_memzero(ngx_ssl_session_buffer, len);
+
     return 0;
 
 failed:
@@ -4547,6 +4638,8 @@ failed:
     }
 
     ngx_shmtx_unlock(&shpool->mutex);
+
+    ngx_explicit_memzero(ngx_ssl_session_buffer, len);
 
     if (cache->fail_time != ngx_time()) {
         cache->fail_time = ngx_time();
@@ -4629,6 +4722,8 @@ ngx_ssl_get_cached_session(ngx_ssl_conn_t *ssl_conn,
 
                 p = ngx_ssl_session_buffer;
                 sess = d2i_SSL_SESSION(NULL, &p, slen);
+
+                ngx_explicit_memzero(ngx_ssl_session_buffer, slen);
 
                 return sess;
             }
@@ -5251,7 +5346,7 @@ ngx_ssl_rotate_ticket_keys(SSL_CTX *ssl_ctx, ngx_log_t *log)
     /* sync keys to the worker process memory */
 
     ngx_memcpy(keys->elts, cache->ticket_keys,
-               2 * sizeof(ngx_ssl_ticket_key_t));
+               keys->nelts * sizeof(ngx_ssl_ticket_key_t));
 
     ngx_shmtx_unlock(&shpool->mutex);
 
@@ -5680,6 +5775,15 @@ ngx_ssl_get_curve(ngx_connection_t *c, ngx_pool_t *pool, ngx_str_t *s)
 
     int          nid;
     const char  *name;
+
+#if (OPENSSL_VERSION_NUMBER < 0x30500000L)
+
+    if (SSL_get0_session(c->ssl->connection) == NULL) {
+        s->len = 0;
+        return NGX_OK;
+    }
+
+#endif
 
     nid = SSL_get_negotiated_group(c->ssl->connection);
 

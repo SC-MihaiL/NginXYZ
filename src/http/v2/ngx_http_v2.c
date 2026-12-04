@@ -2222,7 +2222,7 @@ ngx_http_v2_state_settings(ngx_http_v2_connection_t *h2c, u_char *pos,
         return ngx_http_v2_connection_error(h2c, NGX_HTTP_V2_PROTOCOL_ERROR);
     }
 
-    if (h2c->state.flags == NGX_HTTP_V2_ACK_FLAG) {
+    if (h2c->state.flags & NGX_HTTP_V2_ACK_FLAG) {
 
         if (h2c->state.length != 0) {
             ngx_log_error(NGX_LOG_INFO, h2c->connection->log, 0,
@@ -2358,7 +2358,7 @@ ngx_http_v2_state_settings_params(ngx_http_v2_connection_t *h2c, u_char *pos,
         if (ngx_http_v2_adjust_windows(h2c, h2c->state.window_delta) != NGX_OK)
         {
             return ngx_http_v2_connection_error(h2c,
-                                                NGX_HTTP_V2_INTERNAL_ERROR);
+                                                NGX_HTTP_V2_FLOW_CTRL_ERROR);
         }
 
         h2c->state.window_delta = 0;
@@ -2561,13 +2561,13 @@ ngx_http_v2_state_window_update(ngx_http_v2_connection_t *h2c, u_char *pos,
         return ngx_http_v2_state_complete(h2c, pos, end);
     }
 
-    if (window > NGX_HTTP_V2_MAX_WINDOW - h2c->send_window) {
+    if (window > NGX_HTTP_V2_MAX_WINDOW - h2c->send_window - h2c->send_queued) {
         ngx_log_error(NGX_LOG_INFO, h2c->connection->log, 0,
                       "client violated connection flow control: "
                       "received WINDOW_UPDATE frame "
                       "with window increment %uz "
                       "not allowed for window %uz",
-                      window, h2c->send_window);
+                      window, h2c->send_window + h2c->send_queued);
 
         return ngx_http_v2_connection_error(h2c, NGX_HTTP_V2_FLOW_CTRL_ERROR);
     }
@@ -3191,6 +3191,8 @@ ngx_http_v2_create_stream(ngx_http_v2_connection_t *h2c)
     stream->recv_window = h2scf->preread_size;
 
     h2c->processing++;
+
+    ngx_reusable_connection(h2c->connection, 0);
 
     if (h2c->connection->read->timer_set) {
         ngx_del_timer(h2c->connection->read);
@@ -5067,14 +5069,13 @@ ngx_http_v2_adjust_windows(ngx_http_v2_connection_t *h2c, ssize_t delta)
                 && stream->send_window
                       > (ssize_t) (NGX_HTTP_V2_MAX_WINDOW - delta))
             {
-                if (ngx_http_v2_terminate_stream(h2c, stream,
-                                                 NGX_HTTP_V2_FLOW_CTRL_ERROR)
-                    == NGX_ERROR)
-                {
-                    return NGX_ERROR;
-                }
-
-                continue;
+                ngx_log_error(NGX_LOG_INFO, h2c->connection->log, 0,
+                              "client violated flow control for stream %ui: "
+                              "received INITIAL_WINDOW_SIZE "
+                              "with window increment %uz "
+                              "not allowed for window %z",
+                              node->id, delta, stream->send_window);
+                return NGX_ERROR;
             }
 
             stream->send_window += delta;
