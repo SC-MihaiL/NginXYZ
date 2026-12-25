@@ -211,24 +211,6 @@ ngx_ssl_init(ngx_log_t *log)
 
 #endif
 
-#ifndef SSL_OP_NO_COMPRESSION
-    {
-    /*
-     * Disable gzip compression in OpenSSL prior to 1.0.0 version,
-     * this saves about 522K per connection.
-     */
-    int                  n;
-    STACK_OF(SSL_COMP)  *ssl_comp_methods;
-
-    ssl_comp_methods = SSL_COMP_get_compression_methods();
-    n = sk_SSL_COMP_num(ssl_comp_methods);
-
-    while (n--) {
-        (void) sk_SSL_COMP_pop(ssl_comp_methods);
-    }
-    }
-#endif
-
     ngx_ssl_connection_index = SSL_get_ex_new_index(0, NULL, NULL, NULL, NULL);
 
     if (ngx_ssl_connection_index == -1) {
@@ -365,13 +347,12 @@ ngx_ssl_create(ngx_ssl_t *ssl, ngx_uint_t protocols, void *data)
     SSL_CTX_set_options(ssl->ctx, SSL_OP_DONT_INSERT_EMPTY_FRAGMENTS);
 #endif
 
+    /* not needed since OpenSSL 1.0.1r and 1.0.2f */
     SSL_CTX_set_options(ssl->ctx, SSL_OP_SINGLE_DH_USE);
 
-#if OPENSSL_VERSION_NUMBER >= 0x009080dfL
-    /* only in 0.9.8m+ */
     SSL_CTX_clear_options(ssl->ctx,
-                          SSL_OP_NO_SSLv2|SSL_OP_NO_SSLv3|SSL_OP_NO_TLSv1);
-#endif
+                          SSL_OP_NO_SSLv2|SSL_OP_NO_SSLv3|SSL_OP_NO_TLSv1
+                          |SSL_OP_NO_TLSv1_1|SSL_OP_NO_TLSv1_2);
 
     if (!(protocols & NGX_SSL_SSLv2)) {
         SSL_CTX_set_options(ssl->ctx, SSL_OP_NO_SSLv2);
@@ -382,18 +363,12 @@ ngx_ssl_create(ngx_ssl_t *ssl, ngx_uint_t protocols, void *data)
     if (!(protocols & NGX_SSL_TLSv1)) {
         SSL_CTX_set_options(ssl->ctx, SSL_OP_NO_TLSv1);
     }
-#ifdef SSL_OP_NO_TLSv1_1
-    SSL_CTX_clear_options(ssl->ctx, SSL_OP_NO_TLSv1_1);
     if (!(protocols & NGX_SSL_TLSv1_1)) {
         SSL_CTX_set_options(ssl->ctx, SSL_OP_NO_TLSv1_1);
     }
-#endif
-#ifdef SSL_OP_NO_TLSv1_2
-    SSL_CTX_clear_options(ssl->ctx, SSL_OP_NO_TLSv1_2);
     if (!(protocols & NGX_SSL_TLSv1_2)) {
         SSL_CTX_set_options(ssl->ctx, SSL_OP_NO_TLSv1_2);
     }
-#endif
 #ifdef SSL_OP_NO_TLSv1_3
     SSL_CTX_clear_options(ssl->ctx, SSL_OP_NO_TLSv1_3);
     if (!(protocols & NGX_SSL_TLSv1_3)) {
@@ -411,9 +386,7 @@ ngx_ssl_create(ngx_ssl_t *ssl, ngx_uint_t protocols, void *data)
     SSL_CTX_set_max_proto_version(ssl->ctx, TLS1_3_VERSION);
 #endif
 
-#ifdef SSL_OP_NO_COMPRESSION
     SSL_CTX_set_options(ssl->ctx, SSL_OP_NO_COMPRESSION);
-#endif
 
 #ifdef SSL_OP_NO_TX_CERTIFICATE_COMPRESSION
     SSL_CTX_set_options(ssl->ctx, SSL_OP_NO_TX_CERTIFICATE_COMPRESSION);
@@ -432,13 +405,9 @@ ngx_ssl_create(ngx_ssl_t *ssl, ngx_uint_t protocols, void *data)
     SSL_CTX_set_options(ssl->ctx, SSL_OP_IGNORE_UNEXPECTED_EOF);
 #endif
 
-#ifdef SSL_MODE_RELEASE_BUFFERS
     SSL_CTX_set_mode(ssl->ctx, SSL_MODE_RELEASE_BUFFERS);
-#endif
 
-#ifdef SSL_MODE_NO_AUTO_CHAIN
     SSL_CTX_set_mode(ssl->ctx, SSL_MODE_NO_AUTO_CHAIN);
-#endif
 
     SSL_CTX_set_read_ahead(ssl->ctx, 1);
 
@@ -563,17 +532,7 @@ retry:
 
     /* SSL_CTX_set0_chain() is only available in OpenSSL 1.0.2+ */
 
-#ifdef SSL_CTRL_CLEAR_EXTRA_CHAIN_CERTS
-    /* OpenSSL 1.0.1+ */
     SSL_CTX_clear_extra_chain_certs(ssl->ctx);
-#else
-
-    if (ssl->ctx->extra_certs) {
-        sk_X509_pop_free(ssl->ctx->extra_certs, X509_free);
-        ssl->ctx->extra_certs = NULL;
-    }
-
-#endif
 
     n = sk_X509_num(chain);
 
@@ -2514,11 +2473,9 @@ ngx_ssl_try_early_data(ngx_connection_t *c)
 void
 ngx_ssl_handshake_log(ngx_connection_t *c)
 {
-    char         buf[129], *s, *d;
-#if OPENSSL_VERSION_NUMBER >= 0x10000000L
-    const
-#endif
-    SSL_CIPHER  *cipher;
+    char               buf[129], *s, *d;
+    const char        *group;
+    const SSL_CIPHER  *cipher;
 
     if (!(c->log->log_level & NGX_LOG_DEBUG_EVENT)) {
         return;
@@ -2547,9 +2504,16 @@ ngx_ssl_handshake_log(ngx_connection_t *c)
 
         *d = '\0';
 
-        ngx_log_debug2(NGX_LOG_DEBUG_EVENT, c->log, 0,
-                       "SSL: %s, cipher: \"%s\"",
-                       SSL_get_version(c->ssl->connection), &buf[1]);
+#if (OPENSSL_VERSION_NUMBER >= 0x30200000L)
+        group = SSL_get0_group_name(c->ssl->connection);
+#else
+        group = "(n/a)";
+#endif
+
+        ngx_log_debug3(NGX_LOG_DEBUG_EVENT, c->log, 0,
+                       "SSL: %s, cipher: \"%s\", group: \"%s\"",
+                       SSL_get_version(c->ssl->connection), &buf[1],
+                       group ? group : "");
 
         if (SSL_session_reused(c->ssl->connection)) {
             ngx_log_debug0(NGX_LOG_DEBUG_EVENT, c->log, 0,
@@ -2939,7 +2903,10 @@ ngx_ssl_handle_recv(ngx_connection_t *c, int n)
 
         if (c->ssl->saved_write_handler) {
 
-            c->write->handler = c->ssl->saved_write_handler;
+            if (c->write->handler == ngx_ssl_write_handler) {
+                c->write->handler = c->ssl->saved_write_handler;
+            }
+
             c->ssl->saved_write_handler = NULL;
             c->write->ready = 1;
 
@@ -2963,7 +2930,10 @@ ngx_ssl_handle_recv(ngx_connection_t *c, int n)
 
         if (c->ssl->saved_write_handler) {
 
-            c->write->handler = c->ssl->saved_write_handler;
+            if (c->write->handler == ngx_ssl_write_handler) {
+                c->write->handler = c->ssl->saved_write_handler;
+            }
+
             c->ssl->saved_write_handler = NULL;
             c->write->ready = 1;
 
@@ -2993,7 +2963,7 @@ ngx_ssl_handle_recv(ngx_connection_t *c, int n)
          * we do not set the timer because there is already the read event timer
          */
 
-        if (c->ssl->saved_write_handler == NULL) {
+        if (c->write->handler != ngx_ssl_write_handler) {
             c->ssl->saved_write_handler = c->write->handler;
             c->write->handler = ngx_ssl_write_handler;
         }
@@ -3342,7 +3312,10 @@ ngx_ssl_write(ngx_connection_t *c, u_char *data, size_t size)
 
         if (c->ssl->saved_read_handler) {
 
-            c->read->handler = c->ssl->saved_read_handler;
+            if (c->read->handler == ngx_ssl_read_handler) {
+                c->read->handler = c->ssl->saved_read_handler;
+            }
+
             c->ssl->saved_read_handler = NULL;
             c->read->ready = 1;
 
@@ -3380,7 +3353,10 @@ ngx_ssl_write(ngx_connection_t *c, u_char *data, size_t size)
 
         if (c->ssl->saved_read_handler) {
 
-            c->read->handler = c->ssl->saved_read_handler;
+            if (c->read->handler == ngx_ssl_read_handler) {
+                c->read->handler = c->ssl->saved_read_handler;
+            }
+
             c->ssl->saved_read_handler = NULL;
             c->read->ready = 1;
 
@@ -3411,7 +3387,7 @@ ngx_ssl_write(ngx_connection_t *c, u_char *data, size_t size)
          * the write event timer
          */
 
-        if (c->ssl->saved_read_handler == NULL) {
+        if (c->read->handler != ngx_ssl_read_handler) {
             c->ssl->saved_read_handler = c->read->handler;
             c->read->handler = ngx_ssl_read_handler;
         }
@@ -3453,7 +3429,10 @@ ngx_ssl_write_early(ngx_connection_t *c, u_char *data, size_t size)
 
         if (c->ssl->saved_read_handler) {
 
-            c->read->handler = c->ssl->saved_read_handler;
+            if (c->read->handler == ngx_ssl_read_handler) {
+                c->read->handler = c->ssl->saved_read_handler;
+            }
+
             c->ssl->saved_read_handler = NULL;
             c->read->ready = 1;
 
@@ -3487,7 +3466,10 @@ ngx_ssl_write_early(ngx_connection_t *c, u_char *data, size_t size)
 
         if (c->ssl->saved_read_handler) {
 
-            c->read->handler = c->ssl->saved_read_handler;
+            if (c->read->handler == ngx_ssl_read_handler) {
+                c->read->handler = c->ssl->saved_read_handler;
+            }
+
             c->ssl->saved_read_handler = NULL;
             c->read->ready = 1;
 
@@ -3526,7 +3508,7 @@ ngx_ssl_write_early(ngx_connection_t *c, u_char *data, size_t size)
          * the write event timer
          */
 
-        if (c->ssl->saved_read_handler == NULL) {
+        if (c->read->handler != ngx_ssl_read_handler) {
             c->ssl->saved_read_handler = c->read->handler;
             c->read->handler = ngx_ssl_read_handler;
         }
@@ -3590,7 +3572,10 @@ ngx_ssl_sendfile(ngx_connection_t *c, ngx_buf_t *file, size_t size)
 
         if (c->ssl->saved_read_handler) {
 
-            c->read->handler = c->ssl->saved_read_handler;
+            if (c->read->handler == ngx_ssl_read_handler) {
+                c->read->handler = c->ssl->saved_read_handler;
+            }
+
             c->ssl->saved_read_handler = NULL;
             c->read->ready = 1;
 
@@ -3658,7 +3643,10 @@ ngx_ssl_sendfile(ngx_connection_t *c, ngx_buf_t *file, size_t size)
 
         if (c->ssl->saved_read_handler) {
 
-            c->read->handler = c->ssl->saved_read_handler;
+            if (c->read->handler == ngx_ssl_read_handler) {
+                c->read->handler = c->ssl->saved_read_handler;
+            }
+
             c->ssl->saved_read_handler = NULL;
             c->read->ready = 1;
 
@@ -3706,7 +3694,7 @@ ngx_ssl_sendfile(ngx_connection_t *c, ngx_buf_t *file, size_t size)
          * the write event timer
          */
 
-        if (c->ssl->saved_read_handler == NULL) {
+        if (c->read->handler != ngx_ssl_read_handler) {
             c->ssl->saved_read_handler = c->read->handler;
             c->read->handler = ngx_ssl_read_handler;
         }
@@ -3827,8 +3815,6 @@ ngx_ssl_shutdown(ngx_connection_t *c)
         if (n == 0 && tries-- > 1) {
             continue;
         }
-
-        /* before 0.9.8m SSL_shutdown() returned 0 instead of -1 on errors */
 
         sslerr = SSL_get_error(c->ssl->connection, n);
 
@@ -4028,9 +4014,7 @@ ngx_ssl_connection_error(ngx_connection_t *c, int sslerr, ngx_err_t err,
 #ifdef SSL_R_LENGTH_TOO_SHORT
             || n == SSL_R_LENGTH_TOO_SHORT                           /*  160 */
 #endif
-#ifdef SSL_R_NO_RENEGOTIATION
             || n == SSL_R_NO_RENEGOTIATION                           /*  182 */
-#endif
 #ifdef SSL_R_NO_CIPHERS_PASSED
             || n == SSL_R_NO_CIPHERS_PASSED                          /*  182 */
 #endif
@@ -4050,12 +4034,8 @@ ngx_ssl_connection_error(ngx_connection_t *c, int sslerr, ngx_err_t err,
 #ifdef SSL_R_TOO_MANY_WARNING_ALERTS
             || n == SSL_R_TOO_MANY_WARNING_ALERTS                    /*  220 */
 #endif
-#ifdef SSL_R_CLIENTHELLO_TLSEXT
             || n == SSL_R_CLIENTHELLO_TLSEXT                         /*  226 */
-#endif
-#ifdef SSL_R_PARSE_TLSEXT
             || n == SSL_R_PARSE_TLSEXT                               /*  227 */
-#endif
 #ifdef SSL_R_CALLBACK_FAILED
             || n == SSL_R_CALLBACK_FAILED                            /*  234 */
 #endif
@@ -4108,9 +4088,7 @@ ngx_ssl_connection_error(ngx_connection_t *c, int sslerr, ngx_err_t err,
 #elif (defined SSL_R_TLS_SESSION_ID_TOO_LONG)
             || n == SSL_R_TLS_SESSION_ID_TOO_LONG                    /*  300 */
 #endif
-#ifdef SSL_R_BAD_ECPOINT
             || n == SSL_R_BAD_ECPOINT                                /*  306 */
-#endif
 #ifdef SSL_R_RECORD_LAYER_FAILURE
             || n == SSL_R_RECORD_LAYER_FAILURE                       /*  313 */
 #endif
@@ -4119,12 +4097,8 @@ ngx_ssl_connection_error(ngx_connection_t *c, int sslerr, ngx_err_t err,
             || n == SSL_R_RENEGOTIATION_ENCODING_ERR                 /*  336 */
             || n == SSL_R_RENEGOTIATION_MISMATCH                     /*  337 */
 #endif
-#ifdef SSL_R_UNSAFE_LEGACY_RENEGOTIATION_DISABLED
             || n == SSL_R_UNSAFE_LEGACY_RENEGOTIATION_DISABLED       /*  338 */
-#endif
-#ifdef SSL_R_SCSV_RECEIVED_WHEN_RENEGOTIATING
             || n == SSL_R_SCSV_RECEIVED_WHEN_RENEGOTIATING           /*  345 */
-#endif
 #ifdef SSL_R_INAPPROPRIATE_FALLBACK
             || n == SSL_R_INAPPROPRIATE_FALLBACK                     /*  373 */
 #endif
@@ -5148,14 +5122,10 @@ ngx_ssl_ticket_key_callback(ngx_ssl_conn_t *ssl_conn,
             return -1;
         }
 
-#if OPENSSL_VERSION_NUMBER >= 0x10000000L
         if (HMAC_Init_ex(hctx, key[0].hmac_key, size, digest, NULL) != 1) {
             ngx_ssl_error(NGX_LOG_ALERT, c->log, 0, "HMAC_Init_ex() failed");
             return -1;
         }
-#else
-        HMAC_Init_ex(hctx, key[0].hmac_key, size, digest, NULL);
-#endif
 
         ngx_memcpy(name, key[0].name, 16);
 
@@ -5191,14 +5161,10 @@ ngx_ssl_ticket_key_callback(ngx_ssl_conn_t *ssl_conn,
             size = 32;
         }
 
-#if OPENSSL_VERSION_NUMBER >= 0x10000000L
         if (HMAC_Init_ex(hctx, key[i].hmac_key, size, digest, NULL) != 1) {
             ngx_ssl_error(NGX_LOG_ALERT, c->log, 0, "HMAC_Init_ex() failed");
             return -1;
         }
-#else
-        HMAC_Init_ex(hctx, key[i].hmac_key, size, digest, NULL);
-#endif
 
         if (EVP_DecryptInit_ex(ectx, cipher, NULL, key[i].aes_key, iv) != 1) {
             ngx_ssl_error(NGX_LOG_ALERT, c->log, 0,
@@ -6092,8 +6058,6 @@ ngx_ssl_get_early_data(ngx_connection_t *c, ngx_pool_t *pool, ngx_str_t *s)
 ngx_int_t
 ngx_ssl_get_server_name(ngx_connection_t *c, ngx_pool_t *pool, ngx_str_t *s)
 {
-#ifdef SSL_CTRL_SET_TLSEXT_HOSTNAME
-
     size_t       len;
     const char  *name;
 
@@ -6112,8 +6076,6 @@ ngx_ssl_get_server_name(ngx_connection_t *c, ngx_pool_t *pool, ngx_str_t *s)
 
         return NGX_OK;
     }
-
-#endif
 
     s->len = 0;
     return NGX_OK;

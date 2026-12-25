@@ -1648,7 +1648,7 @@ ngx_quic_parse_transport_param(u_char *p, u_char *end, uint64_t id,
     case NGX_QUIC_TP_ACTIVE_CONNECTION_ID_LIMIT:
 
         p = ngx_quic_parse_int(p, end, &varint);
-        if (p == NULL) {
+        if (p != end) {
             return NGX_ERROR;
         }
         break;
@@ -1779,14 +1779,6 @@ ngx_quic_parse_transport_params(u_char *p, u_char *end, ngx_quic_tp_t *tp,
         }
 
         p += len;
-    }
-
-    if (p != end) {
-        ngx_log_error(NGX_LOG_INFO, log, 0,
-                      "quic trailing garbage in"
-                      " transport parameters: bytes:%ui",
-                      end - p);
-        return NGX_ERROR;
     }
 
     ngx_log_debug0(NGX_LOG_DEBUG_EVENT, log, 0,

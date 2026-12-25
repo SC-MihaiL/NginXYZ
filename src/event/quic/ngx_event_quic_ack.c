@@ -643,7 +643,9 @@ ngx_quic_detect_lost(ngx_connection_t *c, ngx_quic_ack_stat_t *st)
                 break;
             }
 
-            if ((ngx_msec_int_t) (start->send_time - qc->first_rtt) > 0) {
+            if ((ngx_msec_int_t) (start->send_time - qc->first_rtt) > 0
+                && start->pnum >= qc->rst_pnum)
+            {
 
                 if (nlost == 0
                     || (ngx_msec_int_t) (start->send_time - oldest) < 0)
@@ -1257,7 +1259,7 @@ ngx_quic_ack_packet(ngx_connection_t *c, ngx_quic_header_t *pkt)
                     }
                 }
 
-                if (prev_pending == ctx->pending_ack || !pkt->need_ack) {
+                if (!pkt->need_ack) {
                     ctx->pending_ack = NGX_QUIC_UNSET_PN;
                 }
             }
@@ -1352,8 +1354,11 @@ ngx_quic_ack_packet(ngx_connection_t *c, ngx_quic_header_t *pkt)
                         }
                     }
 
-                    if (prev_pending == ctx->pending_ack || !pkt->need_ack) {
+                    if (!pkt->need_ack) {
                         ctx->pending_ack = NGX_QUIC_UNSET_PN;
+
+                    } else if (prev_pending == ctx->pending_ack) {
+                        ctx->pending_ack = pn;
                     }
                 }
 
