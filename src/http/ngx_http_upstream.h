@@ -85,6 +85,17 @@ typedef struct {
 
 typedef struct ngx_http_upstream_srv_conf_s  ngx_http_upstream_srv_conf_t;
 
+
+/*
+ * A tunnel (such as SOCKS5) set up over the connection to a peer,
+ * before TLS and the request
+ */
+
+typedef struct {
+    ngx_int_t  (*init)(ngx_http_request_t *r, ngx_http_upstream_t *u);
+    void       (*start)(ngx_http_request_t *r, ngx_http_upstream_t *u);
+} ngx_http_upstream_tunnel_t;
+
 typedef ngx_int_t (*ngx_http_upstream_init_pt)(ngx_conf_t *cf,
     ngx_http_upstream_srv_conf_t *us);
 typedef ngx_int_t (*ngx_http_upstream_init_peer_pt)(ngx_http_request_t *r,
@@ -265,6 +276,8 @@ typedef struct {
 
     NGX_COMPAT_BEGIN(5)
     NGX_COMPAT_END
+
+    ngx_http_upstream_tunnel_t      *tunnel;
 } ngx_http_upstream_conf_t;
 
 
@@ -419,6 +432,7 @@ struct ngx_http_upstream_s {
     unsigned                         error:1;
 
     unsigned                         request_sent:1;
+    unsigned                         tunnel_ready:1;
     unsigned                         request_body_sent:1;
     unsigned                         request_body_blocked:1;
     unsigned                         header_sent:1;
@@ -442,6 +456,10 @@ typedef struct {
 
 
 ngx_int_t ngx_http_upstream_create(ngx_http_request_t *r);
+void ngx_http_upstream_tunnel_done(ngx_http_request_t *r,
+    ngx_http_upstream_t *u);
+void ngx_http_upstream_tunnel_error(ngx_http_request_t *r,
+    ngx_http_upstream_t *u, ngx_uint_t ft_type);
 void ngx_http_upstream_init(ngx_http_request_t *r);
 ngx_int_t ngx_http_upstream_non_buffered_filter_init(void *data);
 ngx_int_t ngx_http_upstream_non_buffered_filter(void *data, ssize_t bytes);

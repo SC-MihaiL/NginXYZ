@@ -1603,6 +1603,14 @@ ngx_http_upstream_connect(ngx_http_request_t *r, ngx_http_upstream_t *u)
     u->state->connect_time = (ngx_msec_t) -1;
     u->state->header_time = (ngx_msec_t) -1;
 
+    u->tunnel_ready = 0;
+
+    if (u->conf->tunnel && u->conf->tunnel->init(r, u) != NGX_OK) {
+        ngx_http_upstream_finalize_request(r, u,
+                                           NGX_HTTP_INTERNAL_SERVER_ERROR);
+        return;
+    }
+
     rc = ngx_event_connect_peer(&u->peer);
 
     ngx_log_debug1(NGX_LOG_DEBUG_HTTP, r->connection->log, 0,
@@ -1740,7 +1748,7 @@ ngx_http_upstream_connect(ngx_http_request_t *r, ngx_http_upstream_t *u)
 
 #if (NGX_HTTP_SSL)
 
-    if (u->ssl && c->ssl == NULL) {
+    if (u->ssl && c->ssl == NULL && u->conf->tunnel == NULL) {
         ngx_http_upstream_ssl_init_connection(r, u, c);
         return;
     }
@@ -2175,6 +2183,28 @@ ngx_http_upstream_send_request(ngx_http_request_t *r, ngx_http_upstream_t *u,
     ngx_log_debug0(NGX_LOG_DEBUG_HTTP, c->log, 0,
                    "http upstream send request");
 
+    if (u->conf->tunnel && !u->peer.cached) {
+
+        if (!u->tunnel_ready) {
+            if (ngx_http_upstream_test_connect(c) != NGX_OK) {
+                ngx_http_upstream_next(r, u, NGX_HTTP_UPSTREAM_FT_ERROR);
+                return;
+            }
+
+            u->conf->tunnel->start(r, u);
+            return;
+        }
+
+#if (NGX_HTTP_SSL)
+
+        if (u->ssl && c->ssl == NULL) {
+            ngx_http_upstream_ssl_init_connection(r, u, c);
+            return;
+        }
+
+#endif
+    }
+
     if (u->state->connect_time == (ngx_msec_t) -1) {
         u->state->connect_time = ngx_current_msec - u->start_time;
     }
@@ -2419,7 +2449,7 @@ ngx_http_upstream_send_request_handler(ngx_http_request_t *r,
 
 #if (NGX_HTTP_SSL)
 
-    if (u->ssl && c->ssl == NULL) {
+    if (u->ssl && c->ssl == NULL && u->conf->tunnel == NULL) {
         ngx_http_upstream_ssl_init_connection(r, u, c);
         return;
     }
@@ -7421,4 +7451,24 @@ ngx_http_upstream_init_main_conf(ngx_conf_t *cf, void *conf)
     }
 
     return NGX_CONF_OK;
+}
+
+
+void
+ngx_http_upstream_tunnel_done(ngx_http_request_t *r, ngx_http_upstream_t *u)
+{
+    u->tunnel_ready = 1;
+
+    u->write_event_handler = ngx_http_upstream_send_request_handler;
+    u->read_event_handler = ngx_http_upstream_process_header;
+
+    ngx_http_upstream_send_request(r, u, 1);
+}
+
+
+void
+ngx_http_upstream_tunnel_error(ngx_http_request_t *r, ngx_http_upstream_t *u,
+    ngx_uint_t ft_type)
+{
+    ngx_http_upstream_next(r, u, ft_type);
 }
