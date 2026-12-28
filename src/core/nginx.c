@@ -9,6 +9,16 @@
 #include <ngx_core.h>
 #include <nginx.h>
 
+#if defined(__has_include)
+#if __has_include("nginxyz_version.h")
+#include "nginxyz_version.h"
+#endif
+#endif
+
+#ifndef NGINXYZ_VERSION
+#define NGINXYZ_VERSION "unversioned"
+#endif
+
 
 static void ngx_show_version_info(void);
 static ngx_int_t ngx_add_inherited_sockets(ngx_cycle_t *cycle);
@@ -410,6 +420,7 @@ main(int argc, char *const *argv)
 static void
 ngx_show_version_info(void)
 {
+    ngx_write_stderr("nginxyz version: nginxyz/" NGINXYZ_VERSION NGX_LINEFEED);
     ngx_write_stderr("nginx version: " NGINX_VER_BUILD NGX_LINEFEED);
 
     if (ngx_show_help) {
