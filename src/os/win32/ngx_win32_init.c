@@ -119,6 +119,9 @@ ngx_os_init(ngx_log_t *log)
     /* delete default "C" locale for _wcsicmp() */
     setlocale(LC_ALL, "");
 
+    /* keep "." as the decimal point: strtod() is used by FFmpeg, Lua, etc. */
+    setlocale(LC_NUMERIC, "C");
+
 
     /* init Winsock */
 
