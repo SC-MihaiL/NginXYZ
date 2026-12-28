@@ -34,9 +34,12 @@ NginXYZ does that work for you: one `build.sh` script that configures and static
 - **GeoIP2** support via `ngx_http_geoip2_module` + libmaxminddb.
 - **Image processing** — `http_image_filter_module` with GD, WebP, and imagequant.
 - **Observability** — live status via `nginx-module-vts`.
-- **Caching & proxying extras** — `srcache-nginx-module`, `memc`/`redis`/`redis2` modules, `ngx_cache_purge`, `ngx_http_proxy_connect_module`, `socks-nginx-module`.
 - **Streaming** — `nginx-http-flv-module`, `http_mp4_module`, `http_flv_module`.
 - **Optimized for the target CPU** — compiled with `-O3 -march=native -flto`, PIE, stack protector, and TFO enabled.
+- **Media** — on-the-fly MP4 to HLS/DASH packaging (`nginx-vod-module` with FFmpeg), RTMP and HTTP-FLV.
+- **Proxying** — `socks_pass` for `proxy_pass` and `grpc_pass`, the CONNECT method.
+- **Protection and access** — the `naxsi` WAF, LDAP authentication.
+- **Caching & proxying extras** — `srcache-nginx-module`, `memc`/`redis`/`redis2` modules, `ngx_cache_purge`, `ngx_http_proxy_connect_module`.
 
 ## Bundled third-party modules
 
@@ -44,57 +47,93 @@ NginXYZ does that work for you: one `build.sh` script that configures and static
 <summary>Full list (click to expand)</summary>
 
 **Lua / OpenResty stack**
-`ngx_devel_kit`, `lua-nginx-module`, `stream-lua-nginx-module`, `lua-upstream-nginx-module`, `set-misc-nginx-module`, `array-var-nginx-module`, `form-input-nginx-module`, `encrypted-session-nginx-module`, `iconv-nginx-module`, `echo-nginx-module`, `xss-nginx-module`, `srcache-nginx-module`
+`ngx_devel_kit`, `lua-nginx-module`, `stream-lua-nginx-module`, `lua-upstream-nginx-module`, `set-misc-nginx-module`, `array-var-nginx-module`, `form-input-nginx-module`, `encrypted-session-nginx-module`, `iconv-nginx-module`, `echo-nginx-module`, `stream-echo-nginx-module`, `xss-nginx-module`, `srcache-nginx-module`
 
 **Caching / upstream backends**
-`memc-nginx-module`, `redis-nginx-module`, `redis2-nginx-module`, `rds-json-nginx-module`, `rds-csv-nginx-module`, `ngx_cache_purge`, `nginx_upstream_module`
+`memc-nginx-module`, `redis-nginx-module`, `redis2-nginx-module`, `rds-json-nginx-module`, `rds-csv-nginx-module`, `ngx_cache_purge`, `nginx_upstream_module`, `ngx_upstream_jdomain`, `nginx_ajp_module`
+
+**Security**
+`naxsi` (WAF), `nginx-auth-ldap`, `testcookie-nginx-module`
+
+**Media**
+`nginx-http-flv-module` (RTMP / HTTP-FLV), `nginx-vod-module`
 
 **Scripting & compression**
 `njs` (nginx JavaScript), `ngx_brotli`, `zstd-nginx-module`
 
 **Misc / ops**
-`nginx-module-vts`, `ngx-fancyindex`, `headers-more-nginx-module`, `testcookie-nginx-module`, `nginx-http-flv-module`, `ngx_http_proxy_connect_module`, `nginx-dav-ext-module`, `ngx_http_geoip2_module`
+`nginx-module-vts`, `ngx-fancyindex`, `headers-more-nginx-module`, `ngx_http_substitutions_filter_module`, `nginx-http-concat`, `ngx_http_lower_upper_case`, `Nginx-limit-traffic-rate-module`, `ngx_http_proxy_connect_module`, `socks-nginx-module`, `nginx-dav-ext-module`, `ngx_http_geoip2_module`
 
 **Core nginx flags enabled**
-`http_ssl`, `http_v2`, `http_realip`, `http_addition`, `http_xslt`, `http_image_filter`, `http_geoip`, `http_sub`, `http_dav`, `http_flv`, `http_mp4`, `http_gunzip`, `http_gzip_static`, `http_auth_request`, `http_random_index`, `http_secure_link`, `http_slice`, `http_stub_status`, `http_json`, `mail`, `stream`, `stream_ssl`, `stream_realip`, `stream_geoip`, `stream_ssl_preread`, `file-aio`
+`http_ssl`, `http_v2`, `http_realip`, `http_addition`, `http_xslt`, `http_image_filter`, `http_geoip`, `http_sub`, `http_dav`, `http_flv`, `http_mp4`, `http_gunzip`, `http_gzip_static`, `http_auth_request`, `http_random_index`, `http_secure_link`, `http_slice`, `http_json`, `http_stub_status`, `mail`, `mail_ssl`, `stream`, `stream_ssl`, `stream_realip`, `stream_geoip`, `stream_ssl_preread`, `file-aio`
 
 **Statically linked libraries**
-LuaJIT, OpenSSL, zlib-ng, PCRE2 (JIT-enabled), libxml2/libxslt/libexslt, GD (+ libwebp, libpng, libjpeg, imagequant, freetype, harfbuzz), libmaxminddb, yajl, msgpuck, lua-cjson, bzip2, lzma
+LuaJIT, lua-cjson, OpenSSL, zlib-ng, PCRE2 (JIT), FFmpeg, OpenLDAP, libxml2/libxslt/libexslt, GD (+ libwebp, libpng, libjpeg, imagequant, freetype, harfbuzz), libmaxminddb, Brotli, Zstandard, yajl, msgpuck, bzip2, lzma
 
 </details>
 
 ## Requirements
 
-- Windows 10/11, x86-64 CPU with **SSE4.2 or newer**.
-- [MSYS2](https://www.msys2.org/) with the MinGW-w64 toolchain for building from source.
-- The dependency repositories referenced by `build.sh` cloned as sibling directories (`nginx`, `openssl`, `zlib-ng`, `pcre2`, `luajit2`, and one directory per `--add-module=../...` entry). See `build.sh` for the exact expected paths.
+- Windows 10/11, x86-64 CPU with **SSE4.2** or newer.
+- [MSYS2](https://www.msys2.org/), the MinGW64 shell.
+- This directory layout:
 
-> **Note on portability:** the default build uses `-march=native`, so a binary built on one machine is **not guaranteed to run on another CPU** — if the target CPU lacks an instruction set the build host has, you'll get an illegal instruction crash. If you're redistributing binaries rather than building locally, replace `-march=native` with a more conservative target (e.g. `-march=x86-64-v2`, which covers SSE4.2/POPCNT-class CPUs).
+```
+~/build/
+├── nginxyz/            # this repository
+├── modules/<author>/<name>/
+├── openssl/  pcre2/  luajit2/          # built by build.sh
+└── zlib-ng/  lua-cjson/  FFmpeg/  openldap/   # built beforehand
+```
+
+- `build.sh` does not build `zlib-ng` (`./configure --zlib-compat --static`, `libz.a`), `lua-cjson` (`liblua_cjson.a`), FFmpeg (static, into `FFmpeg/include` and `FFmpeg/lib`) or the OpenLDAP client libraries (into `openldap/.openldap`).
+
+> **Important:** many modules need patches for MinGW and current nginx (`socks-nginx-module`, `nginx-vod-module`, `nginx-http-flv-module`, `naxsi`, `lua-nginx-module` and others). The original repositories will not build as they are, and these patches are not published yet.
+
+> **Portability:** the build uses `-march=native`, so the binary may not run on a different CPU. To redistribute it, use `-march=x86-64-v2` instead.
 
 ## Building
 
 ```bash
-# from inside MSYS2 MinGW64 shell, with all sibling dependency repos in place
+cd ~/build/nginxyz
 ./build.sh
 
-# optional flags:
-./build.sh --with-luajit-opt="..."   # pass extra options through to LuaJIT's build.sh
-./build.sh --force-clean-openssl     # force a full OpenSSL rebuild (normally only
-                                      # done automatically when the gcc version changes)
+./build.sh --release=<phrase>        # new release
+./build.sh --force-clean-openssl     # rebuild OpenSSL
+./build.sh --with-luajit-opt="..."   # options for the LuaJIT build
 ```
 
-The script:
-1. Cleans previous nginx build artifacts, and conditionally cleans OpenSSL (only on compiler-version change, or when forced — incremental OpenSSL rebuilds otherwise, which is much faster).
-2. Patches `zlib-ng` with the Makefile layout nginx's configure script expects on Windows.
-3. Builds LuaJIT if it hasn't been built yet.
-4. Compiles the Windows resource icon.
-5. Runs `auto/configure` with the full module list and static linking flags, then `make -j$(nproc)`.
+OpenSSL, PCRE2 and njs are rebuilt only when needed. The result is `objs/nginx.exe`.
 
-The resulting binary is placed at `objs/nginx.exe`.
+### Versioning
+
+The `version` file holds the release `A.B.C`, the build number and the release phrase. `nginx -v` prints:
+
+```
+nginxyz version: nginxyz/0.0.1.22-ssstyle
+nginx version: nginx/1.31.12
+```
+
+The build number grows with every `build.sh` run. `--release` bumps `A.B.C` (B and C are 0..9 with carry) and restarts the build number at 1.
+
+## SOCKS5
+
+```nginx
+location / {
+    proxy_pass https://example.com;          # or grpc_pass
+    socks_pass socks5://127.0.0.1:1080;      # [user:password@]host:port
+}
+```
+
+The host name is resolved by the SOCKS server (for `upstream {}` blocks the address of the chosen server is sent). Variables are not supported in `socks_pass`. Do not share one `upstream` block with `keepalive` between SOCKS and direct locations. The core has a small tunnel hook in `ngx_http_upstream` for this.
+
+## lua-cjson
+
+`cjson` and `cjson.safe` are built in: `require "cjson"` works without `package.preload`. The `lua-resty-*` libraries (including `resty.core`) are installed separately.
 
 ## ⚠️ Security note: TLS compatibility mode
 
-This build currently configures OpenSSL with **`OPENSSL_TLS_SECURITY_LEVEL=0`** and enables legacy/weak options (`enable-weak-ssl-ciphers`, `enable-tls-deprecated-ec`, `enable-md2`, `enable-rc5`) for compatibility with old clients. **This intentionally weakens the TLS stack compared to a standard nginx/OpenSSL build.**
+This build currently configures OpenSSL with **`OPENSSL_TLS_SECURITY_LEVEL=0`** and enables legacy/weak options (`enable-weak-ssl-ciphers`, `enable-tls-deprecated-ec`, `enable-md2`, `enable-rc5`, `no-module`) for compatibility with old clients. **This intentionally weakens the TLS stack compared to a standard nginx/OpenSSL build.**
 
 If you don't specifically need legacy-client compatibility, do not use this build for anything security-sensitive without first removing/tightening these OpenSSL configure options. A future goal is to make this an opt-in build flag rather than the default.
 

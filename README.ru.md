@@ -32,68 +32,106 @@ NginXYZ берёт эту работу на себя: один скрипт `bui
 - **GeoIP2** через `ngx_http_geoip2_module` + libmaxminddb.
 - **Обработка изображений** — `http_image_filter_module` с GD, WebP и imagequant.
 - **Наблюдаемость** — живая статистика через `nginx-module-vts`.
-- **Кэширование и проксирование** — `srcache-nginx-module`, модули `memc`/`redis`/`redis2`, `ngx_cache_purge`, `ngx_http_proxy_connect_module`, `socks-nginx-module`.
 - **Стриминг** — `nginx-http-flv-module`, `http_mp4_module`, `http_flv_module`.
 - **Оптимизация под конкретный CPU** — сборка с флагами `-O3 -march=native -flto`, PIE, stack protector и включённым TFO.
+- **Медиа** — упаковка MP4 в HLS/DASH на лету (`nginx-vod-module` с FFmpeg), RTMP и HTTP-FLV.
+- **Прокси** — `socks_pass` для `proxy_pass` и `grpc_pass`, метод CONNECT.
+- **Защита и доступ** — WAF `naxsi`, авторизация через LDAP.
+- **Кэширование и проксирование** — `srcache-nginx-module`, модули `memc`/`redis`/`redis2`, `ngx_cache_purge`, `ngx_http_proxy_connect_module`.
 
 ## Список сторонних модулей
 
 <details>
-<summary>Полный список (раскрыть)</summary>
+<summary>Полный список (нажмите, чтобы раскрыть)</summary>
 
-**Lua / OpenResty-стек**
-`ngx_devel_kit`, `lua-nginx-module`, `stream-lua-nginx-module`, `lua-upstream-nginx-module`, `set-misc-nginx-module`, `array-var-nginx-module`, `form-input-nginx-module`, `encrypted-session-nginx-module`, `iconv-nginx-module`, `echo-nginx-module`, `xss-nginx-module`, `srcache-nginx-module`
+**Стек Lua / OpenResty**
+`ngx_devel_kit`, `lua-nginx-module`, `stream-lua-nginx-module`, `lua-upstream-nginx-module`, `set-misc-nginx-module`, `array-var-nginx-module`, `form-input-nginx-module`, `encrypted-session-nginx-module`, `iconv-nginx-module`, `echo-nginx-module`, `stream-echo-nginx-module`, `xss-nginx-module`, `srcache-nginx-module`
 
-**Кэширование / бэкенды**
-`memc-nginx-module`, `redis-nginx-module`, `redis2-nginx-module`, `rds-json-nginx-module`, `rds-csv-nginx-module`, `ngx_cache_purge`, `nginx_upstream_module`
+**Кеширование и бэкенды**
+`memc-nginx-module`, `redis-nginx-module`, `redis2-nginx-module`, `rds-json-nginx-module`, `rds-csv-nginx-module`, `ngx_cache_purge`, `nginx_upstream_module`, `ngx_upstream_jdomain`, `nginx_ajp_module`
 
-**Скриптинг и сжатие**
+**Безопасность**
+`naxsi` (WAF), `nginx-auth-ldap`, `testcookie-nginx-module`
+
+**Медиа**
+`nginx-http-flv-module` (RTMP / HTTP-FLV), `nginx-vod-module`
+
+**Скрипты и сжатие**
 `njs` (nginx JavaScript), `ngx_brotli`, `zstd-nginx-module`
 
-**Разное / эксплуатация**
-`nginx-module-vts`, `ngx-fancyindex`, `headers-more-nginx-module`, `testcookie-nginx-module`, `nginx-http-flv-module`, `ngx_http_proxy_connect_module`, `nginx-dav-ext-module`, `ngx_http_geoip2_module`
+**Прочее**
+`nginx-module-vts`, `ngx-fancyindex`, `headers-more-nginx-module`, `ngx_http_substitutions_filter_module`, `nginx-http-concat`, `ngx_http_lower_upper_case`, `Nginx-limit-traffic-rate-module`, `ngx_http_proxy_connect_module`, `socks-nginx-module`, `nginx-dav-ext-module`, `ngx_http_geoip2_module`
 
-**Встроенные флаги ядра nginx**
-`http_ssl`, `http_v2`, `http_realip`, `http_addition`, `http_xslt`, `http_image_filter`, `http_geoip`, `http_sub`, `http_dav`, `http_flv`, `http_mp4`, `http_gunzip`, `http_gzip_static`, `http_auth_request`, `http_random_index`, `http_secure_link`, `http_slice`, `http_stub_status`, `http_json`, `mail`, `stream`, `stream_ssl`, `stream_realip`, `stream_geoip`, `stream_ssl_preread`, `file-aio`
+**Включённые флаги ядра nginx**
+`http_ssl`, `http_v2`, `http_realip`, `http_addition`, `http_xslt`, `http_image_filter`, `http_geoip`, `http_sub`, `http_dav`, `http_flv`, `http_mp4`, `http_gunzip`, `http_gzip_static`, `http_auth_request`, `http_random_index`, `http_secure_link`, `http_slice`, `http_json`, `http_stub_status`, `mail`, `mail_ssl`, `stream`, `stream_ssl`, `stream_realip`, `stream_geoip`, `stream_ssl_preread`, `file-aio`
 
 **Статически слинкованные библиотеки**
-LuaJIT, OpenSSL, zlib-ng, PCRE2 (с JIT), libxml2/libxslt/libexslt, GD (+ libwebp, libpng, libjpeg, imagequant, freetype, harfbuzz), libmaxminddb, yajl, msgpuck, lua-cjson, bzip2, lzma
+LuaJIT, lua-cjson, OpenSSL, zlib-ng, PCRE2 (JIT), FFmpeg, OpenLDAP, libxml2/libxslt/libexslt, GD (+ libwebp, libpng, libjpeg, imagequant, freetype, harfbuzz), libmaxminddb, Brotli, Zstandard, yajl, msgpuck, bzip2, lzma
 
 </details>
 
 ## Требования
 
-- Windows 10/11, процессор x86-64 с поддержкой **SSE4.2 или новее**.
-- [MSYS2](https://www.msys2.org/) с тулчейном MinGW-w64 для сборки из исходников.
-- Репозитории зависимостей, на которые ссылается `build.sh`, склонированы как соседние директории (`nginx`, `openssl`, `zlib-ng`, `pcre2`, `luajit2` и по одной директории на каждый `--add-module=../...`). Точные пути смотри в `build.sh`.
+- Windows 10/11, x86-64 CPU с **SSE4.2** или новее.
+- [MSYS2](https://www.msys2.org/), оболочка MinGW64.
+- Такая раскладка каталогов:
 
-> **О переносимости бинарника:** по умолчанию используется `-march=native`, поэтому бинарник, собранный на одной машине, **не гарантированно запустится на другом CPU** — если у целевого процессора нет набора инструкций, доступного на машине сборки, получите падение с illegal instruction. Если планируешь раздавать готовые бинарники, а не собирать локально под свой CPU, замени `-march=native` на что-то более консервативное (например, `-march=x86-64-v2`, что покрывает CPU уровня SSE4.2/POPCNT).
+```
+~/build/
+├── nginxyz/            # this repository
+├── modules/<author>/<name>/
+├── openssl/  pcre2/  luajit2/          # built by build.sh
+└── zlib-ng/  lua-cjson/  FFmpeg/  openldap/   # built beforehand
+```
+
+- `build.sh` сам не собирает `zlib-ng` (`./configure --zlib-compat --static`, `libz.a`), `lua-cjson` (`liblua_cjson.a`), FFmpeg (статический, в `FFmpeg/include` и `FFmpeg/lib`) и клиентские библиотеки OpenLDAP (в `openldap/.openldap`).
+
+> **Важно:** многим модулям нужны патчи под MinGW и свежий nginx (`socks-nginx-module`, `nginx-vod-module`, `nginx-http-flv-module`, `naxsi`, `lua-nginx-module` и другие). Оригинальные репозитории в таком виде не соберутся, а эти патчи пока не опубликованы.
+
+> **Про переносимость:** сборка использует `-march=native`, поэтому бинарник может не запуститься на другом процессоре. Для раздачи замените на `-march=x86-64-v2`.
 
 ## Сборка
 
 ```bash
-# из шелла MSYS2 MinGW64, при наличии всех соседних репозиториев-зависимостей
+cd ~/build/nginxyz
 ./build.sh
 
-# опциональные флаги:
-./build.sh --with-luajit-opt="..."   # передать доп. опции в build.sh LuaJIT
-./build.sh --force-clean-openssl     # принудительно пересобрать OpenSSL целиком
-                                      # (обычно происходит автоматически только
-                                      # при смене версии gcc)
+./build.sh --release=<фраза>        # новый релиз
+./build.sh --force-clean-openssl     # пересобрать OpenSSL
+./build.sh --with-luajit-opt="..."   # опции для сборки LuaJIT
 ```
 
-Что делает скрипт:
-1. Чистит предыдущие артефакты сборки nginx, а OpenSSL чистит условно (только при смене версии компилятора либо при явном флаге — иначе идёт быстрая инкрементальная пересборка).
-2. Патчит `zlib-ng`, создавая структуру Makefile, которую ожидает configure-скрипт nginx на Windows.
-3. Собирает LuaJIT, если он ещё не собран.
-4. Компилирует иконку в виде Windows-ресурса.
-5. Запускает `auto/configure` с полным списком модулей и флагами статической линковки, затем `make -j$(nproc)`.
+OpenSSL, PCRE2 и njs пересобираются только при необходимости. Результат: `objs/nginx.exe`.
 
-Готовый бинарник оказывается в `objs/nginx.exe`.
+### Версии
+
+Файл `version` хранит релиз `A.B.C`, номер сборки и фразу релиза. `nginx -v` показывает:
+
+```
+nginxyz version: nginxyz/0.0.1.22-ssstyle
+nginx version: nginx/1.31.12
+```
+
+Номер сборки растёт при каждом запуске `build.sh`. `--release` увеличивает `A.B.C` (B и C от 0 до 9 с переносом) и начинает номер сборки с 1.
+
+## SOCKS5
+
+```nginx
+location / {
+    proxy_pass https://example.com;          # или grpc_pass
+    socks_pass socks5://127.0.0.1:1080;      # [user:password@]host:port
+}
+```
+
+Имя хоста резолвит SOCKS-сервер (для блоков `upstream {}` передаётся IP выбранного сервера). Переменные в `socks_pass` не поддерживаются. Не используйте один блок `upstream` с `keepalive` одновременно с SOCKS и без него. В ядро для этого добавлен небольшой хук туннеля в `ngx_http_upstream`.
+
+## lua-cjson
+
+`cjson` и `cjson.safe` вшиты в бинарник: `require "cjson"` работает без `package.preload`. Библиотеки `lua-resty-*` (включая `resty.core`) ставятся отдельно.
 
 ## ⚠️ О безопасности: режим совместимости TLS
 
-Сейчас сборка конфигурирует OpenSSL с **`OPENSSL_TLS_SECURITY_LEVEL=0`** и включёнными legacy/слабыми опциями (`enable-weak-ssl-ciphers`, `enable-tls-deprecated-ec`, `enable-md2`, `enable-rc5`) — ради совместимости со старыми клиентами. **Это осознанно ослабляет TLS-стек по сравнению со стандартной сборкой nginx/OpenSSL.**
+Сейчас сборка конфигурирует OpenSSL с **`OPENSSL_TLS_SECURITY_LEVEL=0`** и включёнными legacy/слабыми опциями (`enable-weak-ssl-ciphers`, `enable-tls-deprecated-ec`, `enable-md2`, `enable-rc5`, `no-module`) — ради совместимости со старыми клиентами. **Это осознанно ослабляет TLS-стек по сравнению со стандартной сборкой nginx/OpenSSL.**
 
 Если совместимость со старыми клиентами тебе не нужна конкретно — не используй эту сборку там, где важна безопасность, без предварительного ужесточения этих опций конфигурации OpenSSL. В планах — сделать это опциональным флагом сборки, а не поведением по умолчанию.
 
